@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Have low-income countries caught up with high-income countries on maternal deaths?</title>
+  <style>
+    body { font-family: Arial, sans-serif; margin: 30px; color: #222; }
+    h1 { margin-bottom: 12px; font-size: min(38px, 4vw); }
+    .subtitle { color: #555; margin-top: 0; }
+    button { font-size: 14px; padding: 6px 12px; cursor: pointer; }
+    button.active { background: #222; color: white; }
+    input, select { font-size: 14px; padding: 5px; margin-left: 20px; }
+    .hint { color: #555; font-style: italic; }
+    .note { color: #666; font-size: 13px; max-width: 800px; }
+    #tooltip { position: absolute; background: white; border: 1px solid #ddd;
+               padding: 6px 10px; font-size: 13px; pointer-events: none; opacity: 0; }
+  </style>
+</head>
+<body>
+  <h1>Have low-income countries caught up with<br>high-income countries on maternal deaths?</h1>
+  <p class="subtitle">Maternal deaths per 100,000 live births, 1985 to 2020. Each gray line is one country.<br><em>Hover over any line to see its values.</em></p>
+  <button id="normalBtn" class="active">Number of deaths</button>
+  <button id="logBtn">Relative risk (log scale)</button>
+    <select id="search">
+    <option value="">Choose a country</option>
+  </select>
+
+  <p id="hint" class="hint"></p>
+  <div id="chart"></div>
+  <div id="tooltip"></div>
+
+  <p class="note">
+    Maternal deaths include deaths during pregnancy and up to 42 days after it ends.
+    <br>Income groups follow the World Bank classification (2025).
+    <span id="usNote"></span>
+  </p>
+  <p class="note">
+    Source: UN Maternal Mortality Estimation Inter-Agency Group (2023); World Bank income groups (2026), via Our World in Data.  </p>
+
+  <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+  <script>
+    // Chart size
+    const width = 900;
+    const height = 500;
+    const marginTop = 20;
+    const marginRight = 300;
+    const marginBottom = 70;
+    const marginLeft = 75;
+
+    // Create the drawing area that shrinks to fit the window
+    const svg = d3.select("#chart")
+      .append("svg")
+      .attr("viewBox", "0 0 " + width + " " + height)
+      .attr("width", "100%")
+      .style("max-width", width + "px");
+
+    // Years go from left to right
+    const x = d3.scaleLinear()
+      .domain([1985, 2020])
+      .range([marginLeft, width - marginRight]);
+
+    // Normal scale for deaths
+    const yNormal = d3.scaleLinear()
+      .domain([0, 7000])
+      .range([height - marginBottom, marginTop]);
+
+    // Log scale for deaths
+    const yLog = d3.scaleLog()
+      .domain([1, 7000])
+      .range([height - marginBottom, marginTop]);
+
+    // Start with the normal scale
+    let y = yNormal;
+
+    // No country is searched yet
+    let selected = "";
+
+    // Draw the years at the bottom
+    svg.append("g")
+      .attr("transform", "translate(0," + (height - marginBottom) + ")")
+      .call(d3.axisBottom(x).tickFormat(d3.format("d")).tickPadding(10));
+
+    // Space for the numbers on the left
+    const yAxis = svg.append("g")
+      .attr("transform", "translate(" + marginLeft + ",0)");
+
+    // Label for the left side, turned sideways
+    svg.append("text")
+      .attr("transform", "rotate(-90)")
+      .attr("x", -(marginTop + height - marginBottom) / 2)
+      .attr("y", 20)
+      .attr("text-anchor", "middle")
+      .attr("font-size", 14)
+      .attr("fill", "#222")
+      .text("Maternal deaths per 100,000 live births");
+
+    // Label for the bottom
+    svg.append("text")
+      .attr("x", (marginLeft + width - marginRight) / 2)
+      .attr("y", height - 25)
+      .attr("text-anchor", "middle")
+      .attr("font-size", 14)
+      .attr("fill", "#222")
+      .text("Year");
+
+    // Turn a list of values into a line
+    function makeLine(values) {
+      const line = d3.line()
+        .x(d => x(d.year))
+        .y(d => y(d.mmr));
+      return line(values);
+    }
+
+    // Find the value for one year
+    function valueIn(values, year) {
+      const row = values.find(d => d.year === year);
+      return row.mmr;
+    }
+
+    // Colored dot for low and high income, words only for the middle groups
+    function incomeLabel(income) {
+      if (income === "low-income") {
+        return "<span style='color:#d95f02'>●</span> " + income;
+      }
+      if (income === "high-income") {
+        return "<span style='color:#1b6ca8'>●</span> " + income;
+      }
+      return income;
+    }
+
+    // Load the data
+    d3.csv("data/maternal-mortality-1985-2020.csv", d3.autoType).then(function(data) {
+
+      // Group the rows by name
+      const byName = d3.group(data, d => d.entity);
+
+      // Make a list of countries only
+      const countries = [];
+      byName.forEach(function(values, name) {
+        if (values[0].type === "country") {
+          countries.push({ name: name, values: values });
+        }
+      });
+
+      // Get the three groups
+      const low = byName.get("Low-income countries");
+      const world = byName.get("World");
+      const high = byName.get("High-income countries");
+
+      // Settings for the three bold lines
+      const groups = [
+        { name: "Low-income countries", values: low, color: "#d95f02", dash: "" },
+        { name: "World average", values: world, color: "#555555", dash: "5,4" },
+        { name: "High-income countries", values: high, color: "#1b6ca8", dash: "" }
+      ];
+
+      // Put country names in the search box
+      const names = countries.map(d => d.name).sort();
+      d3.select("#search")
+        .selectAll("option.country")
+        .data(names)
+        .join("option")
+        .attr("class", "country")
+        .attr("value", d => d)
+        .text(d => d);
+
+      // Gray line for every country
+      const grayLines = svg.append("g")
+        .selectAll("path")
+        .data(countries)
+        .join("path")
+        .attr("fill", "none")
+        .attr("stroke", "#ddd")
+        .attr("stroke-width", 1)
+        .on("mousemove", showTooltip)
+        .on("mouseout", hideTooltip);
+
+      // Bold line for each group
+      const boldLines = svg.append("g")
+        .selectAll("path")
+        .data(groups)
+        .join("path")
+        .attr("fill", "none")
+        .attr("stroke", d => d.color)
+        .attr("stroke-width", 3)
+        .attr("stroke-dasharray", d => d.dash);
+
+      // Wide invisible lines that make the bold lines easy to hover
+      const boldHover = svg.append("g")
+        .selectAll("path")
+        .data(groups)
+        .join("path")
+        .attr("fill", "none")
+        .attr("stroke", "transparent")
+        .attr("stroke-width", 14)
+        .style("pointer-events", "stroke")
+        .on("mousemove", showGroupTooltip)
+        .on("mouseout", hideGroupTooltip);
+
+      // Name and value at the end of each bold line
+      const labels = svg.append("g")
+        .selectAll("text")
+        .data(groups)
+        .join("text")
+        .attr("x", x(2020) + 25)
+        .attr("fill", d => d.color)
+        .attr("font-size", 13)
+        .attr("font-weight", "bold")
+        .text(d => d.name);
+
+      // Label for the searched country
+      const countryLabel = svg.append("text")
+        .attr("x", x(2020) + 8)
+        .attr("font-size", 13)
+        .attr("font-weight", "bold");
+
+      // Text that explains the gap
+      const gapText = svg.append("text")
+        .attr("x", x(2000))
+        .attr("font-size", 10)
+        .attr("font-weight", "bold")
+        .attr("stroke", "white")
+        .attr("stroke-width", 4)
+        .attr("paint-order", "stroke");
+
+      // How many times higher low income is
+      const times1985 = Math.round(valueIn(low, 1985) / valueIn(high, 1985));
+      const times2020 = Math.round(valueIn(low, 2020) / valueIn(high, 2020));
+
+      // How many more deaths low income has
+      const more1985 = Math.round(valueIn(low, 1985) - valueIn(high, 1985));
+      const more2020 = Math.round(valueIn(low, 2020) - valueIn(high, 2020));
+
+      // Draw or redraw the chart
+      function draw() {
+
+        // Numbers on the left side
+        let ticks = [0, 1000, 2000, 3000, 4000, 5000, 6000, 7000];
+        if (y === yLog) {
+          ticks = [1, 3, 10, 30, 100, 300, 1000, 3000];
+        }
+        yAxis.transition().duration(700)
+          .call(d3.axisLeft(y).tickValues(ticks).tickFormat(d3.format(",")));
+
+        // Move the lines
+        grayLines.transition().duration(700)
+          .attr("d", d => makeLine(d.values));
+
+        boldLines.transition().duration(700)
+          .attr("d", d => makeLine(d.values));
+          
+        // Move the invisible hover lines too
+        boldHover.attr("d", d => makeLine(d.values));
+
+        // Find where each label goes
+        const labelY = [];
+        groups.forEach(function(d) {
+          labelY.push(y(valueIn(d.values, 2020)) - 5);
+        });
+
+        // Keep labels from overlapping
+        for (let i = 1; i < labelY.length; i++) {
+          if (labelY[i] < labelY[i - 1] + 16) {
+            labelY[i] = labelY[i - 1] + 16;
+          }
+        }
+
+        labels.transition().duration(700)
+          .attr("y", (d, i) => labelY[i]);
+
+        // Where the low and high lines are in 2002
+        const lowY = y(valueIn(low, 2002));
+        const highY = y(valueIn(high, 2002));
+
+        // Change the gap text and hint for each scale
+        if (y === yNormal) {
+          
+          // Split the gap sentence into four lines
+          gapText.text("");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .text("In 1985, low-income countries had " + d3.format(",")(Math.round(valueIn(low, 1985))) + " deaths");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .attr("dy", 14)
+            .text("per 100,000 births and high-income countries had " + Math.round(valueIn(high, 1985)) + ".");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .attr("dy", 14)
+            .text("By 2020, low-income countries decreased to " + Math.round(valueIn(low, 2020)) + " deaths");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .attr("dy", 14)
+            .text("per 100,000 births, while high-income countries decreased to " + Math.round(valueIn(high, 2020)) + ".");
+
+          gapText.transition().duration(700).attr("y", y(3000));
+          d3.select("#hint").text("Deaths dropped in low-income and high-income countries. Click Relative risk to compare them.");
+        } else {
+          // Split the risk sentence into four lines
+          gapText.text("");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .text("In 1985, low-income countries had " + times1985 + " times more deaths");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .attr("dy", 14)
+            .text("per 100,000 births than high-income countries.");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .attr("dy", 14)
+            .text("In 2020, low-income countries still had " + times2020 + " times more deaths");
+          gapText.append("tspan")
+            .attr("x", x(2000))
+            .attr("dy", 14)
+            .text("per 100,000 births than high-income countries.");
+          gapText.transition().duration(700).attr("y", y(6000));
+          d3.select("#hint").text("On a log scale, the orange and blue lines stay the same distance apart, so the risk difference did not change.");
+        }
+
+        // Move the searched country label
+        if (selected !== "") {
+          // Put the country name at the start of its line
+          const values = byName.get(selected);
+          const first = values[0];
+          countryLabel.text(selected)
+            .attr("stroke", "white")
+            .attr("stroke-width", 4)
+            .attr("paint-order", "stroke");
+          countryLabel.transition().duration(700)
+            .attr("x", x(first.year) + 6)
+            .attr("y", y(first.mmr) - 2);
+        } else {
+          countryLabel.text("");
+        }
+      }
+
+      // Show the country name and value when hovering
+      function showTooltip(event, d) {
+        const mouseX = d3.pointer(event)[0];
+        const year = Math.round(x.invert(mouseX));
+        const row = d.values.find(v => v.year === year);
+
+        // Some countries are missing some years
+        let value = "no data";
+        if (row) {
+          value = Math.round(row.mmr) + " deaths per 100,000 births";
+        }
+
+        // Make all gray lines gray again
+        grayLines.attr("stroke", "#ddd").attr("stroke-width", 1);
+
+        // Darken only the line under the mouse
+        d3.select(this).attr("stroke", "#222").attr("stroke-width", 2);
+
+        d3.select("#tooltip")
+          .style("opacity", 1)
+          .style("left", (event.pageX + 12) + "px")
+          .style("top", (event.pageY - 20) + "px")
+          .html("<b>" + d.name + "</b> " + incomeLabel(d.values[0].income) + "<br>" + year + ": " + value);
+      }
+
+      // Hide the tooltip
+      function hideTooltip(event, d) {
+        if (d.name !== selected) {
+          d3.select(this).attr("stroke", "#ddd").attr("stroke-width", 1);
+        }
+        d3.select("#tooltip").style("opacity", 0);
+      }
+
+      // Show the group name and value when hovering a bold line
+      function showGroupTooltip(event, d) {
+        const mouseX = d3.pointer(event)[0];
+        let year = Math.round(x.invert(mouseX));
+
+        // Keep the year between 1985 and 2020
+        year = Math.max(1985, Math.min(2020, year));
+        const value = Math.round(valueIn(d.values, year));
+
+        d3.select("#tooltip")
+          .style("opacity", 1)
+          .style("left", (event.pageX + 12) + "px")
+          .style("top", (event.pageY - 20) + "px")
+          .html("<b>" + d.name + "</b><br>" + year + ": " + value + " deaths per 100,000 births");
+      }
+
+      // Hide the tooltip for a bold line
+      function hideGroupTooltip() {
+        d3.select("#tooltip").style("opacity", 0);
+      }
+
+      // Highlight a country from the search box
+      d3.select("#search").on("change", function() {
+        selected = "";
+        if (byName.has(this.value)) {
+          selected = this.value;
+        }
+
+        // Make all lines gray again
+        grayLines.attr("stroke", "#ddd").attr("stroke-width", 1);
+
+        // Make the searched line dark
+        grayLines.filter(d => d.name === selected)
+          .attr("stroke", "#222")
+          .attr("stroke-width", 2)
+          .raise();
+
+        // Show the U.S. note only for the U.S.
+        if (selected === "United States") {
+          d3.select("#usNote").text("Part of the U.S. rise from 2003 to 2017 comes from a change in how deaths were recorded.");
+        } else {
+          d3.select("#usNote").text("");
+        }
+
+        draw();
+      });
+
+      // Normal scale button
+      d3.select("#normalBtn").on("click", function() {
+        y = yNormal;
+        d3.select("#normalBtn").classed("active", true);
+        d3.select("#logBtn").classed("active", false);
+        draw();
+      });
+
+      // Log scale button
+      d3.select("#logBtn").on("click", function() {
+        y = yLog;
+        d3.select("#logBtn").classed("active", true);
+        d3.select("#normalBtn").classed("active", false);
+        draw();
+      });
+
+      // First drawing
+      draw();
+    });
+  </script>
+</body>
+</html>
