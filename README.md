@@ -2,7 +2,7 @@
 
 An interactive D3.js line chart of maternal deaths per 100,000 live births from 1985 to 2020. It compares low-income and high-income countries, with the world average and every country shown for context.
 
-**Live chart:** (add your GitHub Pages link here)
+**Live chart:** https://shgreene.github.io/data-visualization-final-project/
 
 ## How to run it locally
 
