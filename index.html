@@ -346,8 +346,8 @@
           value = Math.round(row.mmr) + " deaths per 100,000 births";
         }
 
-        // Make all gray lines gray again
-        grayLines.attr("stroke", "#ddd").attr("stroke-width", 1);
+        // Make all gray lines gray again, except the picked country
+        grayLines.filter(g => g.name !== selected).attr("stroke", "#ddd").attr("stroke-width", 1);
 
         // Darken only the line under the mouse
         d3.select(this).attr("stroke", "#222").attr("stroke-width", 2);
